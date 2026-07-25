@@ -147,3 +147,272 @@ There is no distributed transaction across Salesforce, Microsoft, Slack, and thi
 - social API access granted to the product;
 - customer requirements for private networking and dedicated keys.
 
+The previous diagram likely failed for three reasons:
+
+1. The code fence used `mermaid id="..."` instead of exactly `mermaid`.
+2. The diagram was too large for the embedded renderer.
+3. It used nested subgraphs, HTML `<br/>` labels, and complex dotted-edge labels. Mermaid renderers can apply text-size limits and different HTML security settings. ([Mermaid][1])
+
+Below are smaller diagrams using conservative Mermaid syntax.
+
+## 1. Original high-level architecture
+
+This is unchanged.
+
+```mermaid
+flowchart LR
+    U["Sales reps, AEs, managers, Sales Ops"] --> UX["Web workspace and embedded experiences"]
+    A["Tenant administrators"] --> ADM["Admin and governance console"]
+    SF["Salesforce"] <--> CG["Connector gateway"]
+    M365["Outlook, Calendar, Teams"] <--> CG
+    SL["Slack"] <--> CG
+    SOC["Permitted social APIs"] <--> CG
+    UX --> API["API and control plane"]
+    ADM --> API
+    CG --> EB["Event backbone"]
+    API --> WF["Durable workflow engine"]
+    EB --> WF
+    WF --> AI["AI execution plane"]
+    WF --> AP["Policy and approval service"]
+    AI --> TG["Read-only tool and evidence gateway"]
+    AP --> AG["Action gateway"]
+    TG --> CG
+    AG --> CG
+    WF --> D["Operational data stores"]
+    AI --> D
+    API --> D
+    D --> OBS["Audit, telemetry, evaluation, and analytics"]
+```
+
+## 2. Where the agents live
+
+Every catalogue agent runs inside the **AI execution plane**. The workflow engine controls which agent runs and in what order.
+
+```mermaid
+flowchart LR
+    WF["Durable workflow engine"] --> AI["AI execution plane"]
+    AI --> AGENTS["Specialist AI agents"]
+
+    AGENTS --> TG["Read-only tool and evidence gateway"]
+    TG --> CG["Connector gateway"]
+
+    AGENTS --> D["Operational data stores"]
+    AGENTS --> WF
+
+    WF --> AP["Policy and approval service"]
+    AP --> ACT["Action gateway"]
+    ACT --> CG
+
+    NOTE["Agents analyse and propose only"] --> AGENTS
+    WRITE["Only Action Gateway performs external writes"] --> ACT
+```
+
+## 3. Intake and context agents
+
+These agents prepare the event and collect the information required by the specialist agents.
+
+```mermaid
+flowchart TD
+    EX["Example: meeting transcript becomes available"] --> EVENT["Sanitised event metadata and content"]
+
+    EVENT --> IC["1. Intake classifier"]
+    IC --> ICT["Tool: taxonomy lookup"]
+    IC --> ICO["Output: workflow type, urgency and hazards"]
+
+    ICO --> IR["2. Identity resolver"]
+    PEOPLE["Participant identifiers and candidate records"] --> IR
+    IR --> IRT["Tool: read-only identity search"]
+    IR --> IRO["Output: resolved or ambiguous identities"]
+
+    IRO --> CP["3. Context planner"]
+    TASK["Workflow task and canonical references"] --> CP
+    CP --> CPT["Tool: schema catalogue"]
+    CP --> CPO["Output: typed retrieval plan"]
+
+    CPO --> CA["4. Context assembler"]
+    CA --> CAT["Tool: read-only evidence gateway"]
+    CA --> CAO["Output: authorised evidence bundle"]
+
+    CAO --> NEXT["Relevant specialist agent"]
+```
+
+### Example result
+
+```text
+Transcript received
+    ↓
+Classified as post-meeting follow-up
+    ↓
+Participants matched to CRM contacts
+    ↓
+Required CRM and meeting information identified
+    ↓
+Authorised evidence collected
+```
+
+## 4. Meeting, CRM and outreach agents
+
+These agents run mainly during the post-meeting workflow.
+
+```mermaid
+flowchart TD
+    BUNDLE["Authorised evidence bundle"] --> MA["5. Meeting analyst"]
+
+    MA --> MAT["Tool: evidence lookup"]
+    MA --> MAO["Output: facts, commitments, questions and objections"]
+
+    MAO --> CRM["6. CRM mapper"]
+    CRMINFO["CRM schema and current field values"] --> CRM
+    CRM --> CRMT["Tool: read-only CRM metadata"]
+    CRM --> CRMO["Output: proposed CRM field differences"]
+
+    MAO --> OC["10. Outreach composer"]
+    RULES["Approved facts, policy and template"] --> OC
+    OC --> OCT["Tools: template read and evidence read"]
+    OC --> OCO["Output: draft email or internal message"]
+
+    MAO --> TP["Supporting component: task proposal builder"]
+    TP --> TPO["Output: proposed tasks, owners and due dates"]
+
+    CRMO --> EV["Evidence verifier"]
+    OCO --> EV
+    TPO --> EV
+```
+
+### Example
+
+The customer says:
+
+> We need a security review before signing.
+
+The agents produce:
+
+```text
+Meeting analyst:
+Customer requires a security review.
+
+CRM mapper:
+Propose Next Step = Schedule security review.
+
+Outreach composer:
+Draft an email confirming the security review.
+
+Task proposal builder:
+Propose a task for the sales representative.
+```
+
+None of these agents updates Salesforce or sends the email.
+
+## 5. Lead, deal-health and social agents
+
+These are alternative specialist branches. They do not necessarily run for the same workflow.
+
+```mermaid
+flowchart TD
+    LEX["Example: website form requests contract automation"] --> LE["Lead evidence and transparent features"]
+    LE --> LA["7. Lead analyst"]
+    LA --> LAT["Tool: approved read-only sources"]
+    LA --> LAO["Output: qualification, reasons and missing evidence"]
+
+    DEX["Example: no customer interaction for 45 days"] --> FS["Feature snapshot and evidence"]
+    FS --> DH["8. Deal-health analyst"]
+    DH --> DHT["Tool: feature and evidence read"]
+    DH --> DHO["Output: risk explanation and recommended actions"]
+
+    SEX["Example: authorised company-page engagement"] --> SE["Permitted social event"]
+    SE --> SS["9. Social-signal analyst"]
+    SS --> SST["Tool: permitted read-only social source"]
+    SS --> SSO["Output: classification and candidate account link"]
+
+    LAO --> EV["Evidence verifier"]
+    DHO --> EV
+    SSO --> EV
+```
+
+## 6. Evidence, quality and action agents
+
+These agents check the result and prepare the approval package.
+
+```mermaid
+flowchart TD
+    PROPOSAL["Claims, drafts and proposed actions"] --> EV["11. Evidence verifier"]
+
+    EV --> EVT["Tool: evidence read"]
+    EV --> EVO["Output: supported, unsupported or contradicted"]
+
+    EVO --> QC["12. Quality critic"]
+    RUBRIC["Quality rubric"] --> QC
+    QC --> QCO["Output: pass or enumerated defects"]
+
+    QCO -->|One correction allowed| RV["Targeted revision"]
+    RV --> EV
+
+    QCO -->|Pass| ACT["13. Action planner"]
+    ACT --> ACTT["Tool: capability catalogue"]
+    ACT --> ACTO["Output: typed proposed-action package"]
+
+    ACTO --> POLICY["Deterministic policy and approval service"]
+    POLICY --> CODES["Policy decision codes"]
+
+    CODES --> PE["14. Policy explainer"]
+    PE --> PET["Tool: policy catalogue"]
+    PE --> PEO["Output: user-readable explanation"]
+
+    ACTO --> UI["Approval package"]
+    POLICY --> UI
+    UI --> AG["Action gateway after approval"]
+
+    NOTE["Policy explainer cannot grant permission"] --> PE
+```
+
+## 7. Complete agent routing map
+
+This final diagram shows how all the agents fit together without their detailed inputs and outputs.
+
+```mermaid
+flowchart TD
+    WF["Durable workflow engine"] --> IC["Intake classifier"]
+    IC --> IR["Identity resolver"]
+    IR --> CP["Context planner"]
+    CP --> CA["Context assembler"]
+
+    CA --> MA["Meeting analyst"]
+    CA --> LA["Lead analyst"]
+    CA --> DH["Deal-health analyst"]
+    CA --> SS["Social-signal analyst"]
+
+    MA --> CRM["CRM mapper"]
+    MA --> OC["Outreach composer"]
+    DH --> OC
+
+    MA --> EV["Evidence verifier"]
+    CRM --> EV
+    OC --> EV
+    LA --> EV
+    DH --> EV
+    SS --> EV
+
+    EV --> QC["Quality critic"]
+    QC --> ACT["Action planner"]
+
+    ACT --> POLICY["Policy and approval service"]
+    POLICY --> PE["Policy explainer"]
+    POLICY --> UI["Approval package"]
+
+    UI --> AG["Action gateway"]
+    AG --> VERIFY["Read-back verification"]
+```
+
+The key separation is:
+
+```text
+Workflow engine controls the process
+AI agents analyse and propose
+Policy service decides what is permitted
+Human approves sensitive actions
+Action gateway performs the external write
+```
+
+[1]: https://mermaid.js.org/?utm_source=chatgpt.com "Mermaid | Diagramming and charting tool"
+
+
