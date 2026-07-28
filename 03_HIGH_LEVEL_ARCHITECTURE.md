@@ -7,7 +7,6 @@ Use a **modular control plane plus independently scalable execution workers**. F
 A microservice per noun is rejected: it would add network, deployment, and data-consistency failure modes before team and load justify them. A single synchronous application is also rejected: connector bursts, durable approvals, model latency, and retries require asynchronous isolation.
 
 ## System context
-
 ```mermaid
 flowchart LR
     U["Sales reps, AEs, managers, Sales Ops"] --> UX["Web workspace and embedded experiences"]
